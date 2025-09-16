@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>HoloDesk — Virtual Stol prototype</title>
+  <style>
+    :root{--bg:#02030a;--panel:rgba(255,255,255,0.04);--accent:rgba(80,220,255,0.15)}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Arial;color:#e6f7ff;background:linear-gradient(180deg,#001428 0%, #02030a 70%);}
+    .app{height:100vh;display:grid;grid-template-rows:auto 1fr;gap:12px;padding:12px}
+    header{display:flex;align-items:center;gap:12px}
+    h1{font-size:18px;margin:0;color:#bff3ff}
+    .controls{margin-left:auto;display:flex;gap:8px;align-items:center}
+    button{background:var(--panel);border:1px solid rgba(255,255,255,0.06);color:#dff9ff;padding:8px 10px;border-radius:10px;backdrop-filter:blur(4px);cursor:pointer}
+    button.active{box-shadow:0 6px 18px rgba(80,220,255,0.12);border-color:rgba(80,220,255,0.35)}
+    .stage{position:relative;border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,0.03);box-shadow:inset 0 1px 0 rgba(255,255,255,0.02);}
+    /* three.js canvas will be full size */
+    #three{width:100%;height:100%;display:block}
+    /* overlay drawing canvas */
+    #drawCanvas{position:absolute;left:0;top:0;width:100%;height:100%;touch-action:none}
+    .hint{position:absolute;left:12px;bottom:12px;padding:8px 10px;background:rgba(0,0,0,0.25);border-radius:8px;color:#dff9ff;font-size:13px}
+    /* hologram-style glow */
+    .holo-glow{position:absolute;right:12px;bottom:12px;padding:6px 8px;background:linear-gradient(90deg, rgba(80,220,255,0.10), rgba(100,120,255,0.05));border-radius:10px;color:#dff9ff;font-size:12px}
+    footer{color:#9fdcff;font-size:13px;padding:6px 12px}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>HoloDesk — Virtual Stol (prototype)</h1>
+      <div class="controls">
+        <button id="toggleDraw">Draw</button>
+        <button id="clearDraw">Clear</button>
+        <button id="save">Save</button>
+        <button id="toggleSpin" class="active">Spin</button>
+      </div>
+    </header>
+
+    <div class="stage" id="stage" style="height:calc(100vh - 120px)">
+      <canvas id="three"></canvas>
+      <canvas id="drawCanvas"></canvas>
+      <div class="hint">Bir barmoq bilan chizing — ikkinchi tugma: clear / save</div>
+      <div class="holo-glow">Simulyatsiya: telefon kamerasi orqali stolga 'proyeksiya'</div>
+    </div>
+
+    <footer>Prototype: oddiy 3D obyekt + interaktiv yozuv qatlam. Bu AR emas, ammo g'oyani ko'rsatadi.</footer>
+  </div>
+
+  <!-- three.js from CDN -->
+  <script src="https://unpkg.com/three@0.152.2/build/three.min.js"></script>
+  <script src="https://unpkg.com/three@0.152.2/examples/js/controls/OrbitControls.js"></script>
+  <script>
+    // ====== Setup renderer & scene ======
+    const canvas3 = document.getElementById('three');
+    const renderer = new THREE.WebGLRenderer({canvas: canvas3, antialias: true, alpha: true});
+    renderer.setPixelRatio(window.devicePixelRatio || 1);
+    const scene = new THREE.Scene();
+
+    // subtle ambient glow
+    const hemi = new THREE.HemisphereLight(0x99ddff, 0x202040, 0.9);
+    scene.add(hemi);
+    const dir = new THREE.DirectionalLight(0xbfefff, 0.8);
+    dir.position.set(5,10,2);
+    scene.add(dir);
+
+    // camera
+    const camera = new THREE.PerspectiveCamera(45,2,0.1,100);
+    camera.position.set(0,1.6,3);
+
+    // controls
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.minDistance = 1.2;
+    controls.maxDistance = 6;
+
+    // floor plane to simulate table surface
+    const floorGeo = new THREE.PlaneGeometry(6,6);
+    const floorMat = new THREE.MeshStandardMaterial({color:0x071426, metalness:0.1, roughness:0.6});
+    const floor = new THREE.Mesh(floorGeo,floorMat);
+    floor.rotation.x = -Math.PI/2;
+    floor.position.y = -0.01;
+    scene.add(floor);
+
+    // hologram object: wireframe-ish cube + internal glowing icosa
+    const cubeGeo = new THREE.BoxGeometry(0.9,0.9,0.9);
+    const cubeMat = new THREE.MeshBasicMaterial({color:0x5ff0ff, wireframe:true, opacity:0.9});
+    const cube = new THREE.Mesh(cubeGeo, cubeMat);
+    cube.position.y = 0.45;
+    scene.add(cube);
+
+    const icoGeo = new THREE.IcosahedronGeometry(0.45,0);
+    const icoMat = new THREE.MeshStandardMaterial({color:0x80f0ff, emissive:0x2adaff, emissiveIntensity:0.7, transparent:true, opacity:0.65});
+    const ico = new THREE.Mesh(icoGeo, icoMat);
+    ico.position.copy(cube.position);
+    scene.add(ico);
+
+    // post-like glow: layered transparent planes
+    for(let i=0;i<3;i++){
+      const g = new THREE.CircleGeometry(1.4 - i*0.3, 64);
+      const m = new THREE.MeshBasicMaterial({color:0x55e6ff, transparent:true, opacity:0.03*(3-i), side:THREE.DoubleSide});
+      const ring = new THREE.Mesh(g,m);
+      ring.rotation.x = -Math.PI/2;
+      ring.position.y = 0.002 + i*0.001;
+      scene.add(ring);
+    }
+
+    // resize handling
+    function resize(){
+      const w = canvas3.clientWidth;
+      const h = canvas3.clientHeight;
+      if(canvas3.width !== Math.floor(w*renderer.getPixelRatio()) || canvas3.height !== Math.floor(h*renderer.getPixelRatio())){
+        renderer.setSize(w,h,false);
+        camera.aspect = w/h;
+        camera.updateProjectionMatrix();
+      }
+      // align draw canvas
+      drawCanvas.width = canvas3.clientWidth;
+      drawCanvas.height = canvas3.clientHeight;
+      drawCanvas.style.width = canvas3.clientWidth + 'px';
+      drawCanvas.style.height = canvas3.clientHeight + 'px';
+    }
+
+    // animation loop
+    let spin = true;
+    function animate(){
+      requestAnimationFrame(animate);
+      if(spin){ cube.rotation.y += 0.008; ico.rotation.y -= 0.01; }
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    // set initial size once stage layout computed
+    const stage = document.getElementById('stage');
+    function fitCanvas(){
+      canvas3.style.width = '100%';
+      canvas3.style.height = '100%';
+      resize();
+    }
+    window.addEventListener('resize', ()=>{resize();});
+    // wait a tick for layout
+    setTimeout(fitCanvas,50);
+
+    // ===== Drawing overlay (simulate writing on virtual desk) =====
+    const drawCanvas = document.getElementById('drawCanvas');
+    const dctx = drawCanvas.getContext('2d');
+    let drawing = false;
+    let drawMode = false; // toggled by Draw button
+    const pen = {size:4, color:'rgba(80,220,255,0.95)'};
+
+    function getPos(e){
+      const rect = drawCanvas.getBoundingClientRect();
+      let x, y;
+      if(e.touches && e.touches.length) { x = e.touches[0].clientX - rect.left; y = e.touches[0].clientY - rect.top; }
+      else { x = e.clientX - rect.left; y = e.clientY - rect.top; }
+      return {x,y};
+    }
+
+    function startDraw(e){
+      if(!drawMode) return;
+      drawing = true; const p = getPos(e); dctx.beginPath(); dctx.lineJoin='round'; dctx.lineCap='round'; dctx.strokeStyle = pen.color; dctx.lineWidth = pen.size; dctx.moveTo(p.x,p.y); e.preventDefault();
+    }
+    function draw(e){
+      if(!drawing) return; const p = getPos(e); dctx.lineTo(p.x,p.y); dctx.stroke();
+    }
+    function endDraw(){ drawing=false; }
+
+    // pointer events
+    drawCanvas.addEventListener('pointerdown', (e)=>{ if(e.pointerType==='touch' || e.pointerType==='mouse') startDraw(e); });
+    drawCanvas.addEventListener('pointermove', (e)=>{ draw(e); });
+    window.addEventListener('pointerup', endDraw);
+
+    // buttons
+    const btnDraw = document.getElementById('toggleDraw');
+    const btnClear = document.getElementById('clearDraw');
+    const btnSave = document.getElementById('save');
+    const btnSpin = document.getElementById('toggleSpin');
+
+    btnDraw.addEventListener('click', ()=>{
+      drawMode = !drawMode; btnDraw.classList.toggle('active', drawMode);
+      btnDraw.textContent = drawMode ? 'Drawing: ON' : 'Draw';
+    });
+    btnClear.addEventListener('click', ()=>{ dctx.clearRect(0,0,drawCanvas.width,drawCanvas.height); });
+    btnSave.addEventListener('click', ()=>{
+      // merge three canvas + draw overlay into one image for saving
+      const merge = document.createElement('canvas');
+      merge.width = canvas3.width; merge.height = canvas3.height;
+      const mctx = merge.getContext('2d');
+      // draw WebGL canvas (three) by reading pixels via toDataURL of renderer.domElement
+      try{
+        mctx.drawImage(canvas3,0,0);
+      }catch(err){ console.warn('drawImage failed:',err); }
+      // draw overlay scaled
+      mctx.drawImage(drawCanvas,0,0,merge.width,merge.height);
+      const url = merge.toDataURL('image/png');
+      const a = document.createElement('a'); a.href = url; a.download = 'holodesk_capture.png'; a.click();
+    });
+
+    btnSpin.addEventListener('click', ()=>{ spin = !spin; btnSpin.classList.toggle('active', spin); });
+
+    // initial clear + high-DPI friendly setup
+    function initDrawCanvas(){
+      drawCanvas.width = canvas3.clientWidth * (window.devicePixelRatio || 1);
+      drawCanvas.height = canvas3.clientHeight * (window.devicePixelRatio || 1);
+      drawCanvas.style.width = canvas3.clientWidth + 'px';
+      drawCanvas.style.height = canvas3.clientHeight + 'px';
+      dctx.scale(window.devicePixelRatio || 1, window.devicePixelRatio || 1);
+      dctx.lineJoin='round'; dctx.lineCap='round';
+    }
+    // call once after layout
+    setTimeout(()=>{ initDrawCanvas(); resize(); },100);
+
+    // simple tap to reposition hologram on "table" (screen coords -> world)
+    renderer.domElement.addEventListener('dblclick', (e)=>{
+      // compute normalized device coordinates
+      const rect = renderer.domElement.getBoundingClientRect();
+      const ndcX = ((e.clientX - rect.left) / rect.width)*2 - 1;
+      const ndcY = -((e.clientY - rect.top) / rect.height)*2 + 1;
+      // raycast onto floor plane y=0
+      const mouse = new THREE.Vector2(ndcX, ndcY);
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(mouse, camera);
+      const intersects = ray.intersectObject(floor);
+      if(intersects.length){
+        const p = intersects[0].point;
+        cube.position.set(p.x,0.45,p.z);
+        ico.position.copy(cube.position);
+      }
+    });
+
+    // extra: make sure canvases resize if CSS changes
+    const ro = new ResizeObserver(()=>{ resize(); initDrawCanvas(); });
+    ro.observe(stage);
+
+  </script>
+</body>
+</html>
